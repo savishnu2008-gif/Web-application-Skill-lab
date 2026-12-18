@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  phone        String?
+  avatarUrl    String?
+  role         String   // STUDENT | WARDEN | PARENT | SECURITY
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  studentProfile StudentProfile?
+  children       StudentProfile[] @relation("ParentStudents")
+  gateLogs       GateLog[]        @relation("SecurityVerifiedLogs")
+  attendanceMarks AttendanceRecord[] @relation("WardenAttendanceMarks")
+}
+
+model HostelBlock {
+  id          String @id @default(cuid())
+  name        String
+  code        String @unique
+  gender      String // Boys | Girls
+  totalFloors Int
+  wardenName  String
+  rooms       Room[]
+}
+
+model Room {
+  id         String @id @default(cuid())
+  blockId    String
+  block      HostelBlock @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  roomNumber String
+  floor      Int
+  capacity   Int
+  roomType   String // Single | Double | Triple
+  status     String @default("ACTIVE") // ACTIVE | MAINTENANCE
+  beds       Bed[]
+
+  @@unique([blockId, roomNumber])
+}
+
+model Bed {
+  id         String  @id @default(cuid())
+  roomId     String
+  room       Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  bedNumber  String  // B1 | B2 | B3
+  isOccupied Boolean @default(false)
+  student    StudentProfile?
+
+  @@unique([roomId, bedNumber])
+}
+
+model StudentProfile {
+  id               String  @id @default(cuid())
+  userId           String  @unique
+  user             User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rollNumber       String  @unique
+  smartIdCode      String  @unique
+  department       String
+  year             Int
+  bedId            String? @unique
+  bed              Bed?    @relation(fields: [bedId], references: [id], onDelete: SetNull)
+  parentId         String?
+  parent           User?   @relation("ParentStudents", fields: [parentId], references: [id], onDelete: SetNull)
+  campusStatus     String  @default("ON_CAMPUS") // ON_CAMPUS | OUT_ON_LEAVE
+  emergencyContact String
+
+  leaveRequests     LeaveRequest[]
+  complaints        Complaint[]
+  attendanceRecords AttendanceRecord[]
+  messOptOuts       MessOptOut[]
+  messRatings       MessRating[]
+  feeRecords        FeeRecord[]
+  gateLogs          GateLog[]
+}
+
+model LeaveRequest {
+  id             String         @id @default(cuid())
+  studentId      String
+  student        StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  leaveType      String         // DAY_OUT | HOME_LEAVE | EMERGENCY
+  reason         String
+  destination    String
+  departureAt    DateTime
+  returnAt       DateTime
+  parentStatus   String         @default("PENDING") // PENDING | APPROVED | REJECTED
+  parentRemarks  String?
+  parentActionAt DateTime?
+  wardenStatus   String         @default("PENDING") // PENDING | APPROVED | REJECTED
+  wardenRemarks  String?
+  wardenActionAt DateTime?
+  status         String         @default("PENDING_PARENT") // PENDING_PARENT | PENDING_WARDEN | APPROVED | REJECTED | COMPLETED
+  gatePassCode   String?        @unique
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  gateLogs GateLog[]
+}
+
+model GateLog {
+  id             String         @id @default(cuid())
+  studentId      String
+  student        StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  leaveRequestId String?
+  leaveRequest   LeaveRequest?  @relation(fields: [leaveRequestId], references: [id], onDelete: SetNull)
+  action         String         // CHECK_OUT | CHECK_IN
+  verifiedById   String
+  verifiedBy     User           @relation("SecurityVerifiedLogs", fields: [verifiedById], references: [id])
+  passCodeUsed   String
+  remarks        String?
+  timestamp      DateTime       @default(now())
+}
+
+model Complaint {
+  id            String         @id @default(cuid())
+  ticketCode    String         @unique
+  studentId     String
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  category      String         // ELECTRICAL | PLUMBING | WIFI | HOUSEKEEPING | OTHER
+  title         String
+  description   String
+  priority      String         @default("MEDIUM") // LOW | MEDIUM | HIGH
+  status        String         @default("OPEN") // OPEN | IN_PROGRESS | RESOLVED
+  assignedStaff String?
+  wardenNotes   String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model AttendanceRecord {
+  id         String         @id @default(cuid())
+  studentId  String
+  student    StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  date       String         // YYYY-MM-DD
+  status     String         // PRESENT | ABSENT | ON_LEAVE
+  markedById String?
+  markedBy   User?          @relation("WardenAttendanceMarks", fields: [markedById], references: [id], onDelete: SetNull)
+  createdAt  DateTime       @default(now())
+
+  @@unique([studentId, date])
+}
+
+model MessMenu {
+  id        String @id @default(cuid())
+  dayOfWeek String // MONDAY | TUESDAY | WEDNESDAY | THURSDAY | FRIDAY | SATURDAY | SUNDAY
+  mealType  String // BREAKFAST | LUNCH | SNACKS | DINNER
+  items     String
+  timing    String
+  calories  Int    @default(600)
+
+  @@unique([dayOfWeek, mealType])
+}
+
+model MessOptOut {
+  id        String         @id @default(cuid())
+  studentId String
+  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  date      String         // YYYY-MM-DD
+  mealType  String         // BREAKFAST | LUNCH | SNACKS | DINNER
+  optedIn   Boolean        @default(true)
+
+  @@unique([studentId, date, mealType])
+}
+
+model MessRating {
+  id        String         @id @default(cuid())
+  studentId String
+  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  date      String         // YYYY-MM-DD
+  mealType  String         // BREAKFAST | LUNCH | SNACKS | DINNER
+  rating    Int            // 1..5
+  comment   String?
+  createdAt DateTime       @default(now())
+
+  @@unique([studentId, date, mealType])
+}
+
+model FeeRecord {
+  id             String         @id @default(cuid())
+  studentId      String
+  student        StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  title          String
+  semester       String
+  amount         Int
+  dueDate        DateTime
+  status         String         @default("PENDING") // PENDING | PAID | OVERDUE
+  paidAt         DateTime?
+  paymentMethod  String?
+  transactionId  String?
+  receiptNumber  String?
+  reminderSentAt DateTime?
+  createdAt      DateTime       @default(now())
+}
